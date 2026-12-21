@@ -94,6 +94,20 @@ def npmesh(name, v, f, mats, group, uv=None, smooth=True, box=None, sub=0, mi=No
     o = link(name, me, mats, group, box, smooth)
     if sub: m = o.modifiers.new('s', 'SUBSURF'); m.levels = m.render_levels = sub; apply(o)
     return o
+def liftoff(o, under, gap=.009, it=8):
+    """push cloth `o` out of the surface it lies on, smoothing whatever had to move"""
+    from mathutils.bvhtree import BVHTree; from mathutils import Vector; B_ = BVHTree.FromObject(under, bpy.context.evaluated_depsgraph_get()); M = np.array(o.matrix_world); U = under.matrix_world.inverted(); UW = under.matrix_world; me = o.data; n = len(me.vertices); v = np.empty(n * 3, np.float32); me.vertices.foreach_get('co', v); v = (np.c_[v.reshape(-1, 3), np.ones(n)] @ M.T)[:, :3]; e = np.empty(len(me.edges) * 2, np.int32); me.edges.foreach_get('vertices', e); e = e.reshape(-1, 2); moved = np.zeros(n)
+    for k in range(it):
+        for i in range(n):
+            c, nn, _, d = B_.find_nearest(U @ Vector(v[i]), .25)
+            if c is None: continue
+            c = np.array(UW @ c); nn = np.array((UW.to_3x3() @ nn).normalized()); nn = nn if nn[2] > -.2 else -nn; s_ = float((v[i] - c) @ nn)
+            if s_ < gap: v[i] = c + nn * gap; moved[i] = 1
+        if k == it - 1: break
+        a = np.zeros((n, 3)); w = np.zeros(n); np.add.at(a, e[:, 0], v[e[:, 1]]); np.add.at(a, e[:, 1], v[e[:, 0]]); np.add.at(w, e[:, 0], 1); np.add.at(w, e[:, 1], 1); m = moved.copy()
+        for _ in range(2): q = np.zeros(n); np.maximum.at(q, e[:, 0], m[e[:, 1]]); np.maximum.at(q, e[:, 1], m[e[:, 0]]); m = np.maximum(m, q * .6)
+        v = v + (a / np.maximum(w, 1)[:, None] - v) * (m * .5)[:, None]
+    me.vertices.foreach_set('co', ((np.c_[v, np.ones(n)] @ np.linalg.inv(M).T)[:, :3]).astype(np.float32).ravel()); me.update(); print('liftoff moved %d of %d' % (moved.sum(), n), flush=True)
 def apply(o):
     d = bpy.context.evaluated_depsgraph_get(); d.update(); me = bpy.data.meshes.new_from_object(o.evaluated_get(d)); old = o.data; o.modifiers.clear(); o.data = me; bpy.data.meshes.remove(old)
 def wallholes(m, axis, at, u0, u1, z0, z1, holes, flip, mi=0):

@@ -3,7 +3,7 @@ trim, chair spindles) for texture, so those islands get a second blur that never
 python islands.py  -> build/ids_ATLAS.npy (0 = empty)"""
 import os, sys, numpy as np, cv2
 B = os.environ['CP_BUILD']; SH = 4
-MESH = []
+MESH = []; SEAM = []
 def make():
     import bpy; from uv import ATLAS; from scipy.sparse import coo_matrix; from scipy.sparse.csgraph import connected_components
     bpy.ops.wm.open_mainfile(filepath=B + '/scene_uv.blend')
@@ -14,10 +14,21 @@ def make():
             key = np.stack([vi, np.round(uv[:, 0] * N * 8).astype(np.int64), np.round(uv[:, 1] * N * 8).astype(np.int64)], 1); _, ku = np.unique(key, axis=0, return_inverse=True); ku = ku.ravel(); K = ku.max() + 1; f = np.repeat(np.arange(len(st)), ct); c, lab = connected_components(coo_matrix((np.ones(n), (f, len(st) + ku)), shape=(len(st) + K,) * 2), directed=False)
             px = np.stack([uv[:, 0] * N - .5, (1 - uv[:, 1]) * N - .5], 1); q = np.round(px * (1 << SH)).astype(np.int32)
             for k in range(len(st)): cv2.fillPoly(im, [q[st[k]:st[k] + ct[k]]], int(base + lab[k] + 1), cv2.LINE_8, SH)
+            if g == 'shell':   # edges where two flat pieces of the same wall meet
+                co = np.array([v.co[:] for v in me.vertices]); pn = np.array([q.normal[:] for q in me.polygons]); E = {}
+                for k in range(len(st)):
+                    for j in range(ct[k]):
+                        x, y = st[k] + j, st[k] + (j + 1) % ct[k]; A, C = co[vi[x]], co[vi[y]]; L = np.linalg.norm(A - C)
+                        if L < .25: continue
+                        ka, kc = tuple(np.round(A, 3)), tuple(np.round(C, 3)); fl = ka > kc; u, w = (y, x) if fl else (x, y); E.setdefault((min(ka, kc), max(ka, kc)), []).append((k, px[u], px[w], int(base + lab[k] + 1)))
+                for v in E.values():
+                    for i in range(len(v)):
+                        for j in range(i): 
+                            if v[i][3] != v[j][3] and pn[v[i][0]] @ pn[v[j][0]] > .999: SEAM.append((v[i][3], v[j][3], v[i][1], v[i][2], v[j][1], v[j][2]))
             base += c
             if g == 'body': MESH.append((np.array([v.co[:] for v in me.vertices], np.float32), vi, st, ct, px.astype(np.float32)))
         np.save(f'{B}/ids_{g}.npy', im); print(g, N, base, 'islands, cover %.2f' % (im > 0).mean(), flush=True)
-    import pickle; pickle.dump(MESH, open(B + '/mesh_body.pkl', 'wb'))
+    import pickle; pickle.dump(MESH, open(B + '/mesh_body.pkl', 'wb')); pickle.dump(SEAM, open(B + '/seams.pkl', 'wb')); print('seams', len(SEAM))
 def smooth(a, ids):
     """a: HxWx3 linear light"""
     from scipy.ndimage import find_objects, distance_transform_edt
@@ -36,6 +47,19 @@ def smooth(a, ids):
             out[sl] = np.where(m[..., None], x, out[sl]); continue
         x = a[sl]; w = m.astype(np.float32); bl = lambda v, s: cv2.GaussianBlur(v, (0, 0), s, borderType=cv2.BORDER_CONSTANT); W = np.maximum(bl(w, s), 1e-4); x = x * w[..., None]; mu = bl(x, s) / W[..., None]; x = np.minimum(x, mu * 2.2 + 1e-4); y = bl(x, s) / W[..., None]; out[sl][m] = y[m]
     j = distance_transform_edt(ids == 0, return_distances=False, return_indices=True); return out[tuple(j)]
+def seams(a, ids, R=70):
+    """pieces of one flat wall are separate islands; make their light agree where they touch, fading the correction inward"""
+    import pickle; f = a.shape[0] / ids.shape[0]; ids = ids if f == 1 else cv2.resize(ids.astype(np.float32), a.shape[1::-1], interpolation=cv2.INTER_NEAREST).astype(np.int32); H, W = ids.shape; R *= f; a = a.copy()
+    for _ in range(2):
+        for ia, ib, a0, a1, b0, b1 in pickle.load(open(B + '/seams.pkl', 'rb')):
+            n = 64; t = np.linspace(.02, .98, n)[:, None]; side = []
+            for i, p, q in ((ia, a0, a1), (ib, b0, b1)):
+                p, q = np.array(p, float) * f, np.array(q, float) * f; d = (q - p) / max(np.linalg.norm(q - p), 1e-6); nn = np.array([-d[1], d[0]]); m = (p + q) / 2 + nn * 4 * f; ok = 0 <= int(m[1]) < H and 0 <= int(m[0]) < W and ids[int(round(m[1])), int(round(m[0]))] == i; nn = nn if ok else -nn; L = np.mean([bil(a, p + (q - p) * t + nn * k * f) for k in (3, 5, 7)], 0); L = cv2.GaussianBlur(L.astype(np.float32), (1, 0) if False else (1, 13), 3, borderType=cv2.BORDER_REPLICATE); side.append((i, p, q, d, nn, np.maximum(L, 1e-6)))
+            T = np.sqrt(side[0][5] * side[1][5])
+            for i, p, q, d, nn, L in side:
+                c = np.clip(T / L, .5, 2.); ln = np.linalg.norm(q - p); x0, y0 = np.floor(np.minimum(np.minimum(p, q), np.minimum(p, q) + nn * R)).astype(int).clip(0) ; x1, y1 = np.ceil(np.maximum(np.maximum(p, q), np.maximum(p, q) + nn * R)).astype(int) + 2; x1, y1 = min(x1, W), min(y1, H)
+                Y, X = np.mgrid[y0:y1, x0:x1]; r = np.stack([X - p[0], Y - p[1]], -1); s_ = r @ d / ln; h = r @ nn; k = np.clip(1 - np.maximum(h, 0) / R, 0, 1) ** 2 * (h > -3) * (ids[y0:y1, x0:x1] == i); idx = np.clip(s_ * (n - 1), 0, n - 1).astype(int); a[y0:y1, x0:x1] *= 1 + (c[idx] - 1) * k[..., None]
+    return a
 def bil(a, p):
     x, y = np.clip(p[:, 0], 0, a.shape[1] - 1.001), np.clip(p[:, 1], 0, a.shape[0] - 1.001); i, j = x.astype(int), y.astype(int); u, v = (x - i)[:, None], (y - j)[:, None]
     return (a[j, i] * (1 - u) + a[j, i + 1] * u) * (1 - v) + (a[j + 1, i] * (1 - u) + a[j + 1, i + 1] * u) * v

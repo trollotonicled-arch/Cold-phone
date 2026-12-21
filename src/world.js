@@ -6,7 +6,7 @@ import { patch, ZONES, V } from './materials.js';
 import { asset, json } from './assets.js';
 export { V };
 const ZONE = { hall: 'hall' };
-const YARD_GAIN = { day: 1.5, dusk: 0.55, night: 0.5 };
+const YARD_GAIN = { day: 2.1, dusk: 0.55, night: 0.5 };
 export class World {
   constructor(renderer, quality) { this.r = renderer; this.q = quality; this.scene = new THREE.Scene(); this.root = new THREE.Group(); this.scene.add(this.root); this.parts = {}; this.mats = {}; this.tex = {}; this.lmCache = new Map(); this.state = null; this.time = 0; }
   async load(progress) {
@@ -19,8 +19,8 @@ export class World {
     this.rig(); this.yard(); this.lights(); progress(.7);
   }
   async texture(file, srgb, opts = {}) {
-    const blob = await asset(file, 'blob'); let img; const o = { imageOrientation: 'none', premultiplyAlpha: 'none', colorSpaceConversion: 'none' };
-    img = await createImageBitmap(blob, opts.half ? { ...o, resizeWidth: opts.half, resizeHeight: opts.half, resizeQuality: 'high' } : o);
+    const blob = await asset(file, 'blob'), o = { premultiplyAlpha: 'none', colorSpaceConversion: 'none' }; let img; if (opts.half) Object.assign(o, { resizeWidth: opts.half, resizeHeight: opts.half, resizeQuality: 'high' });
+    try { img = await createImageBitmap(blob, o); } catch { img = await createImageBitmap(blob); }
     const t = new THREE.Texture(img); t.flipY = false; t.colorSpace = srgb ? THREE.SRGBColorSpace : THREE.NoColorSpace; t.wrapS = t.wrapT = opts.clamp ? THREE.ClampToEdgeWrapping : THREE.RepeatWrapping; t.anisotropy = opts.clamp ? 1 : this.q.aniso; t.generateMipmaps = !opts.clamp; t.minFilter = opts.clamp ? THREE.LinearFilter : THREE.LinearMipmapLinearFilter; t.needsUpdate = true; return t;
   }
   mat(name, group) {
@@ -43,14 +43,14 @@ export class World {
     this.fig = new THREE.Group(); this.fig.visible = false; r.add(this.fig); for (const k in P) if (P[k].userData.group === 'fig') { P[k].visible = true; this.fig.attach(P[k]); }
     // the lying-down legs are duplicated on demand (an anomaly), so keep them grouped
     this.legs = new THREE.Group(); r.add(this.legs); for (const k of ['legs', 'shorts', 'shirt', 'leghair']) { P[k].visible = true; this.legs.attach(P[k]); } this.legs.visible = false; this.hand = P.hand; this.fingers = P.fingers; this.scene.attach(this.hand); this.longArm();
-    this.base = new Map(); r.updateMatrixWorld(true); r.traverse(o => this.base.set(o, { v: o.visible, p: o.position.clone(), q: o.quaternion.clone(), s: o.scale.clone(), parent: o.parent, mat: o.material }));
+    P.mattress.position.y -= .012; this.base = new Map(); r.updateMatrixWorld(true); r.traverse(o => this.base.set(o, { v: o.visible, p: o.position.clone(), q: o.quaternion.clone(), s: o.scale.clone(), parent: o.parent, mat: o.material }));
   }
   // the forearm mesh stops near the elbow; stretch it so its end never shows inside the frame
   longArm() { this.hand.updateWorldMatrix(true, true); const inv = this.hand.matrixWorld.clone().invert(); this.hand.traverse(m => { if (!m.isMesh) return; const M = inv.clone().multiply(m.matrixWorld), I = M.clone().invert(), p = m.geometry.attributes.position, v = new THREE.Vector3(), a = new Float32Array(p.count * 3); for (let i = 0; i < p.count; i++) { v.fromBufferAttribute(p, i).applyMatrix4(M); if (v.z > .13) v.z = .13 + (v.z - .13) * 3.2; v.applyMatrix4(I); a.set([v.x, v.y, v.z], i * 3); } m.geometry.setAttribute('position', new THREE.BufferAttribute(a, 3)); m.frustumCulled = false; }); }
   yard() {
     const g = new THREE.BufferGeometry(), nx = 64, ny = 32, R = 15, pos = [], uv = [], ix = [], c = V(-.1, 1.9, 1.42), d2 = Math.PI / 180; for (let j = 0; j <= ny; j++) for (let i = 0; i <= nx; i++) { const u = i / nx, v = j / ny, lo = (-80 + 160 * u) * d2, la = (38 - 80 * v) * d2, p = V(-.1 - R * Math.cos(la) * Math.cos(lo), 1.9 + R * Math.cos(la) * Math.sin(lo), 1.42 + R * Math.sin(la)); pos.push(p.x, p.y, p.z); uv.push(u, v); }
     for (let j = 0; j < ny; j++) for (let i = 0; i < nx; i++) { const a = j * (nx + 1) + i; ix.push(a, a + 1, a + nx + 1, a + 1, a + nx + 2, a + nx + 1); } g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); g.setIndex(ix);
-    this.yardM = new THREE.ShaderMaterial({ side: THREE.DoubleSide, uniforms: { t: { value: null }, k: { value: 1 } }, vertexShader: 'varying vec2 u; void main(){ u=uv; gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.); }', fragmentShader: 'varying vec2 u; uniform sampler2D t; uniform float k; void main(){ vec3 c=texture2D(t,u).rgb; gl_FragColor=vec4(c*c*k,1.); }' });
+    this.yardM = new THREE.ShaderMaterial({ side: THREE.DoubleSide, uniforms: { t: { value: null }, k: { value: 1 } }, vertexShader: 'varying vec2 u; void main(){ u=uv; gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.); }', fragmentShader: 'varying vec2 u; uniform sampler2D t; uniform float k; void main(){ vec3 c=texture2D(t,u).rgb; c*=c; float w=smoothstep(.05,.45,(c.g-c.b)/max(c.g,1e-5)), y=dot(c,vec3(.3,.6,.1)); c=mix(mix(vec3(y),c,1.18)*vec3(.92,1.02,1.12),c*vec3(1.75,1.30,.80),w); gl_FragColor=vec4(max(c,0.)*k,1.); }' });
     this.yardMesh = new THREE.Mesh(g, this.yardM); this.yardMesh.frustumCulled = false; this.root.add(this.yardMesh);
     const bm = new THREE.MeshBasicMaterial({ map: this.tex.brick, color: 0x555555 }); this.brickM = bm; const mk = (w, h, p, ry) => { const m = new THREE.Mesh(new THREE.PlaneGeometry(w, h), bm); const a = m.geometry.attributes.uv; for (let i = 0; i < a.count; i++) a.setXY(i, a.getX(i) * w / 1.7, a.getY(i) * h / 1.7); m.position.copy(p); m.rotation.y = ry; m.visible = false; this.root.add(m); return m; }; this.brickWin = mk(3.4, 2.4, V(-.42, 1.9, 1.5), Math.PI / 2); this.brickDoor = mk(1.1, 2.3, V(2.77, 4.12, 1.1), 0);
   }
@@ -69,9 +69,11 @@ export class World {
     this.state = st; this.avg = Math.PI * this.lm[`lm_${st}_shell_m`]; this.avgHall = Math.PI * this.lm[`lm_${st}_hall_m`]; this.restoreLight(); this.probes(); this.spillBase = { day: .5, dusk: .8, night: .05 }[st];
   }
   setLM(group, tex, name) { for (const k in this.mats) { const m = this.mats[k]; if (m.userData.group !== group || m.userData.nolm) continue; const fresh = !m.lightMap; tex.channel = 1; m.lightMap = tex; m.lightMapIntensity = this.lm[name] * Math.PI; m.userData.u.uAvg.value = group === 'hall' ? this.avgHall : this.avg; if (fresh) m.needsUpdate = true; } }
-  restoreLight() { const st = this.state; for (const g of ['shell', 'props', 'sheet', 'blind', 'hall', 'closet', 'body', 'cover']) this.setLM(g, this.lmT[g], `lm_${st}_${g}`); this.yardM.uniforms.t.value = this.yardT; this.yardM.uniforms.k.value = this.lm[`yard_${st}`] * YARD_GAIN[st]; this.brickM.color.setScalar({ day: .32, dusk: .07, night: .006 }[st]); for (const k in this.mats) this.mats[k].userData.u.uTint.value.set(1, 1, 1); }
+  restoreLight() { const st = this.state; for (const g of ['shell', 'props', 'sheet', 'blind', 'hall', 'closet', 'body', 'cover']) this.setLM(g, this.lmT[g], `lm_${st}_${g}`); this.yardM.uniforms.t.value = this.yardT; this.yardM.uniforms.k.value = this.lm[`yard_${st}`] * YARD_GAIN[st]; { const b = { day: .26, dusk: .06, night: .005 }[st]; this.brickM.color.setRGB(b * .86, b * .98, b * 1.08); } for (const k in this.mats) this.mats[k].userData.u.uTint.value.set(1, 1, 1); }
   lying(on) { this.legs.visible = on; const n = on ? 'sheet_legs' : 'sheet'; this.setLM('sheet', this.lmT[n], `lm_${this.state}_${n}`); }
-  async variant(v) { const st = this.state, n = `lm_${st}_shell_${v}`; try { const t = await this.lmTex(n); if (this.state === st) this.setLM('shell', t, n); } catch { this.lmCache.delete(n); } }
+  // someone under the covers: the flat sheet drops away beneath the draped one
+  covered(on) { const P = this.parts, b = this.base.get(P.sheet); P.cover.visible = on; P.sheet.position.copy(b.p); if (on) P.sheet.position.y -= .004; }
+  async variant(v, group = 'shell') { const st = this.state, n = `lm_${st}_${group}_${v}`; try { const t = await this.lmTex(n); if (this.state === st) this.setLM(group, t, n); } catch { this.lmCache.delete(n); } }
   async yardFrom(st, gain) { const t = await this.lmTex(`yard_${st}`); this.yardM.uniforms.t.value = t; this.yardM.uniforms.k.value = this.lm[`yard_${st}`] * gain; }
   probes() {
     this.pm ||= new THREE.PMREMGenerator(this.r); const vis = [this.hand.visible, this.fig.visible]; this.hand.visible = this.fig.visible = false; const old = this.env || {}; this.env = {};
@@ -84,5 +86,5 @@ export class World {
   clone(part) { const c = this.parts[part].clone(true); this.parts[part].parent.add(c); this.temp.push(c); return c; }
   swing(door, a) { const o = this.parts[door]; o.quaternion.copy(o.userData.q0).premultiply(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), a)); if (door === 'beddoor') this.spill.intensity = this.spillBase * Math.min(1, Math.abs(a) / 1.3) * 3; }
   turn(door, a) { const o = this.parts[door + '_lever']; o.quaternion.copy(o.userData.q0).premultiply(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 0, 1), a)); }
-  setTorch(on, cam, gain = 1) { const t = this.torch; t.intensity = on ? 6 * gain : 0; if (!on) { this.bounce.intensity = 0; return; } const o = new THREE.Vector3(.018, .035, 0).applyQuaternion(cam.quaternion), f = new THREE.Vector3(0, 0, -1).applyQuaternion(cam.quaternion); t.position.copy(cam.position).add(o); t.target.position.copy(cam.position).addScaledVector(f, 3); t.target.updateMatrixWorld(); this.bounce.position.copy(cam.position).addScaledVector(f, .9); this.bounce.intensity = .05 * gain; }
+  setTorch(on, cam, gain = 1) { const t = this.torch; t.intensity = on ? 6 * gain : 0; t.shadow.autoUpdate = on; if (!on) { this.bounce.intensity = 0; return; } const o = new THREE.Vector3(.018, .035, 0).applyQuaternion(cam.quaternion), f = new THREE.Vector3(0, 0, -1).applyQuaternion(cam.quaternion); t.position.copy(cam.position).add(o); t.target.position.copy(cam.position).addScaledVector(f, 3); t.target.updateMatrixWorld(); this.bounce.position.copy(cam.position).addScaledVector(f, .9); this.bounce.intensity = .05 * gain; }
 }

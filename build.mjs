@@ -9,3 +9,7 @@ for (const v of ['mobile', 'pc']) {
   fs.writeFileSync(o + '/manifest.webmanifest', JSON.stringify({ name: 'Cold Phone', short_name: 'Cold Phone', start_url: '.', display: 'fullscreen', orientation: v === 'pc' ? 'any' : 'portrait', background_color: '#000000', theme_color: '#000000', icons: [{ src: 'icon.png', sizes: '512x512', type: 'image/png' }] }));
   const n = files(o); console.log(v, n.length, 'files', (n.reduce((s, f) => s + fs.statSync(path.join(o, f)).size, 0) / 1e6).toFixed(1), 'MB');
 }
+// one self-contained file for PC: download it, double-click it, play offline
+const all = Object.fromEntries(files(A).map(f => [f.split(path.sep).join('/'), fs.readFileSync(path.join(A, f)).toString('base64')])), icon = fs.existsSync('icon.png') ? 'data:image/png;base64,' + fs.readFileSync('icon.png').toString('base64') : 'data:,';
+const one = page('pc').replace('<link rel="manifest" href="manifest.webmanifest">', '').replaceAll('href="icon.png"', `href="${icon}"`).replace('<script type="module" src="game.js"></script>', () => `<script>window.__CP_ASSETS=${JSON.stringify(all)}</script><script type="module">${js.replaceAll('</script', '<\\/script')}</script>`);
+fs.writeFileSync('dist/Cold-Phone-PC.html', one); console.log('single file', (one.length / 1e6).toFixed(1), 'MB');

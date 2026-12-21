@@ -5,7 +5,7 @@ import preview, scene as S, pyoidn as D
 from uv import ATLAS
 B = os.environ['CP_BUILD']; os.makedirs(B + '/lm', exist_ok=True)
 SPP = dict(shell=36, props=32, hall=36, closet=32, sheet=36, cover=28, body=32, blind=28)
-VAR = dict(nochair=['chair', 'towel'], noball=['ball', 'laundry_plaid', 'laundry_cream', 'laundry_greycloth', 'laundry_plaid2'], nobag=['bag', 'bagstraps'])
+VAR = dict(nochair=['chair', 'towel'], noball=['ball', 'laundry_plaid', 'laundry_cream', 'laundry_greycloth', 'laundry_plaid2'], nobag=['bag', 'bagstraps'], empty=['shelves', 'pack', 'packbits', 'carton', 'orangebag', 'rail', 'shirt0', 'shirt1', 'shirt2', 'shirt3', 'shirt4'])
 def denoise(a, cov):
     h, w = a.shape[:2]; from scipy.ndimage import distance_transform_edt
     i = distance_transform_edt(~cov, return_distances=False, return_indices=True); a = np.ascontiguousarray(a[tuple(i)].astype(np.float32)); out = np.zeros_like(a)
