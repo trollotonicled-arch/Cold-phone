@@ -1,0 +1,6 @@
+node_modules/
+release/
+*.blend
+*.blend1
+__pycache__/
+dist/
