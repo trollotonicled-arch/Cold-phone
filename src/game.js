@@ -1,9 +1,10 @@
+import { frost } from './frost.js';
 import * as THREE from 'three';
 import { V } from './materials.js';
 import { ANOMALIES } from './anomalies.js';
 import { LOCK, DATE, TALK, FAIL, STOP, NOTES, DARK, ENDS } from './story.js';
 const cl = (v, a, b) => Math.min(b, Math.max(a, v)), D = Math.PI / 180, fast = () => window.CP_FAST || 1, wait = (ms) => new Promise(r => setTimeout(r, ms / fast())), pad = (n) => String(Math.floor(n)).padStart(2, '0');
-const LIE = { x: 1.45, y: .47, z: 1.03 }, STATE = (n) => n < 3 ? 'day' : n < 6 ? 'dusk' : 'night', MAXE = { day: 9, dusk: 11, night: 22 }, KEY = { day: 1, dusk: .78, night: .42 };
+const LIE = { x: 1.45, y: .47, z: 1.03 }, STATE = (n) => n < 3 ? 'day' : n < 6 ? 'dusk' : 'night', MAXE = { day: 9, dusk: 14, night: 75 }, KEY = { day: 1, dusk: .82, night: .56 };
 const store = { get: (k, d) => { try { return JSON.parse(localStorage.getItem('coldphone.' + k)) ?? d; } catch { return d; } }, set: (k, v) => { try { localStorage.setItem('coldphone.' + k, JSON.stringify(v)); } catch { } } };
 export class Game {
   constructor({ world, cam, player, audio, ui, S, pc }) {
@@ -30,6 +31,7 @@ export class Game {
     this.pc.fx.cover = 1; this.pc.fx.gate = 0; if (first) { this.recT = 331 * 86400 + 8 * 3600 + 31 * 60; this.recording = true; } this.setRec(true); this.au.mood(STATE(n), this.tension = n / 8); this.au.play('sheet_up', { vol: .35, from: 1.2 }); await this.fade('cover', 0, 900); if (id !== this.epoch) return; if (first) { await wait(1300); this.setRec(false); this.au.ding('rec'); await wait(700); this.setRec(true); this.recT = 0; this.au.ding('rec'); this.refs(); }
     this.phase = 'play'; this.started = this.t; this.say(TALK[n], id); if (n >= 5 && !this.toldDel) { this.toldDel = true; setTimeout(() => this.phase === 'play' && u.banner({ icon: 'n', title: 'Notes', text: '“it isnt me” will be permanently erased in 1 day', open: () => this.app('notes'), ms: 8000 }), 14000); }
     if (first) u.tip(this.desktop ? 'Move the mouse to look. E to act.' : 'Drag to look around', 6000);
+    if (STATE(n) === 'night' && !this.torch && !this.toldTorch) { this.toldTorch = true; setTimeout(() => this.phase === 'play' && !this.torch && u.tip(this.desktop ? 'F for the torch' : 'Tap the lightning bolt for the torch', 5000), 3500); }
   }
   pick(n) {
     if (this.force !== undefined) { const f = ANOMALIES.find(a => a.id === this.force); this.force = undefined; return f || null; }
@@ -130,11 +132,3 @@ export class Game {
   subject() { const p = this.pl.p, c = this.pl.cam, f = c.getWorldDirection(this.v4), dx = f.x, dy = -f.z, dz = f.y; if (this.peeking) return 4; if (this.handA && this.handA.t < 1) return .5; let t = 9; if (dx < 0) t = Math.min(t, p.x / -dx); if (dx > 0) t = Math.min(t, (3.3 - p.x) / dx); if (dy < 0) t = Math.min(t, p.y / -dy); if (dy > 0) t = Math.min(t, ((p.x > 2.2 ? (this.doorOpen > .6 ? 8 : 3.95) : 3.3) - p.y) / dy); if (dz < 0) t = Math.min(t, (p.z - (p.x > .75 && p.x < 2.13 && p.y < 2 ? .52 : 0)) / -dz); if (dz > 0) t = Math.min(t, (2.45 - p.z) / dz); return cl(t, .12, 9); }
 }
 const SOL = { ball: [0, 2.62, .66, 3.3], chair: [.12, .1, .88, .90], bag: [2.36, 1.12, 2.80, 1.74], leaf: null };
-// window ice: fern crystals growing in from the edges over a breath of fog
-function frost(g, w, h) {
-  const m = Math.min(w, h), R = Math.random, fog = g.createRadialGradient(w / 2, h / 2, m * .12, w / 2, h / 2, Math.hypot(w, h) * .56); fog.addColorStop(0, 'rgba(120,140,158,.10)'); fog.addColorStop(.55, 'rgba(142,164,184,.36)'); fog.addColorStop(1, 'rgba(188,208,224,.82)'); g.clearRect(0, 0, w, h); g.fillStyle = fog; g.fillRect(0, 0, w, h); g.lineCap = 'round';
-  const fern = (x, y, a, len, wd, al, depth) => { const n = Math.max(5, len / 5 | 0), st = len / n, bend = (R() - .5) * .09, side = []; g.strokeStyle = `rgba(226,240,250,${al})`; g.lineWidth = wd; g.beginPath(); g.moveTo(x, y); for (let i = 1; i <= n; i++) { a += bend + (R() - .5) * .05; x += Math.cos(a) * st; y += Math.sin(a) * st; g.lineTo(x, y); if (depth && i < n) side.push([x, y, a, 1 - i / n]); } g.stroke(); for (const [X, Y, A, k] of side) for (const q of [-1, 1]) if (R() < .92) fern(X, Y, A + q * (.85 + R() * .3), len * (.10 + .30 * Math.sqrt(k)) * (.6 + R() * .6), Math.max(.35, wd * .55), al * .72, depth - 1); };
-  const P = 2 * (w + h), N = Math.round(P / (m * .075)); for (let i = 0; i < N; i++) { let d = (i + R()) / N * P, x, y, a; if (d < w) [x, y, a] = [d, -4, Math.PI / 2]; else if ((d -= w) < h) [x, y, a] = [w + 4, d, Math.PI]; else if ((d -= h) < w) [x, y, a] = [w - d, h + 4, -Math.PI / 2]; else [x, y, a] = [-4, h - (d - w), 0]; fern(x, y, a + (R() - .5) * 1.5, m * (.16 + R() * R() * .62), 1.7, .50, 2); }
-  for (let i = 0; i < 46; i++) { const a = R() * 6.28, d = .55 + R() * .5; fern(w / 2 + Math.cos(a) * w / 2 * d, h / 2 + Math.sin(a) * h / 2 * d, R() * 6.28, m * (.05 + R() * .16), 1.1, .34, 2); }
-  g.fillStyle = 'rgba(240,248,255,.5)'; for (let i = 0; i < w * h / 260; i++) { const x = R() * w, y = R() * h, e = Math.max(Math.abs(x / w - .5), Math.abs(y / h - .5)) * 2; if (R() < e * e) g.fillRect(x, y, R() * 1.3 + .3, R() * 1.3 + .3); }
-}

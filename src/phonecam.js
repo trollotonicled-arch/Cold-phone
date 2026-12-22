@@ -1,4 +1,5 @@
 // The phone's camera: everything between the lens and the screen.
+import { frostMap } from './frost.js';
 import * as THREE from 'three';
 const VS = 'varying vec2 vUv; void main(){ vUv=uv; gl_Position=vec4(position.xy,0.,1.); }';
 const COMMON = `precision highp float; varying vec2 vUv;
@@ -22,14 +23,14 @@ export class PhoneCam {
     this.mE = M(`uniform sampler2D t, p; uniform float dt, reset; uniform vec2 meter; void main(){ vec3 a=vec3(0.); float w=0.; for(int y=0;y<7;y++) for(int x=0;x<7;x++){ vec2 u=(vec2(x,y)+.5)/7.; float k=.25+exp(-dot(u-meter,u-meter)*7.); vec3 c=min(texture2D(t,u).rgb,vec3(6.)); c/=pow(max(luma(c),1e-5),.35); a+=c*k; w+=k; } a/=w; a*=pow(max(luma(a),1e-6),.35/.65);
       vec3 o=texture2D(p,vec2(.5)).rgb; float up=luma(a)>luma(o)?3.4:1.5; vec3 lo=log(max(o,1e-6)), la=log(max(a,1e-6)); vec3 chroma=mix(lo-log(max(luma(o),1e-6)),la-log(max(luma(a),1e-6)),1.-exp(-dt*.8)); float L=mix(log(max(luma(o),1e-6)),log(max(luma(a),1e-6)),1.-exp(-dt*up)); vec3 n=exp(chroma+L); gl_FragColor=vec4(reset>.5?a:n,1.); }`, { t: null, p: null, dt: 0, reset: 1, meter: new THREE.Vector2(.5, .5) });
     this.mF = M(`uniform sampler2D t, b, l, ae; uniform vec2 px, res; uniform vec3 flare; uniform float time, maxE, key, ev, frost, glitch, cover, haze, gate, sat, stillw; 
-      vec2 frostN(vec2 u){ float a=vn(u*9.), b=vn(u*23.+a*4.), c=vn(u*61.+b*6.); return vec2(a*.45+b*.35+c*.3, abs(fract(c*3.+a*2.)-.5)); }
+      uniform sampler2D fern;
       void main(){ vec2 u=vUv; float asp=res.x/res.y;
         if(glitch>0.){ vec2 bl=floor(u*vec2(18.,18./asp))+floor(time*19.); float g=step(1.-glitch*.55,h21(bl)); float row=step(1.-glitch*.35,h21(vec2(floor(u.y*46.),floor(time*23.)))); u+=g*(vec2(h21(bl+3.),h21(bl+7.))-.5)*.16*glitch; u.x+=row*(h21(vec2(floor(u.y*46.),1.))-.5)*.10*glitch; }
-        vec2 e=vec2(u.x-.5,(u.y-.5)/asp); float ed=0., fr=0.; vec2 fo=vec2(0.);
-        if(frost>0.){ vec2 fn=frostN(vec2(u.x,u.y/asp)*1.3); float edge=max(abs(u.x-.5)*2.,abs(u.y-.5)*2.); fr=smoothstep(1.25-frost*.95,1.42-frost*.72,edge+fn.x*.55-.12); fo=(vec2(vn(u*140.),vn(u*140.+9.))-.5)*.030*fr; ed=fr*(.45+fn.y); }
+        vec2 e=vec2(u.x-.5,(u.y-.5)/asp); float ed=0., fr=0., ic=0.; vec2 fo=vec2(0.);
+        if(frost>0.){ float d=texture2D(fern,u).r; vec2 h=vec2(.0015,.0015*asp); vec2 g=vec2(texture2D(fern,u+vec2(h.x,0.)).r,texture2D(fern,u+vec2(0.,h.y)).r)-d; float edge=max(abs(u.x-.5)*2.,abs(u.y-.5)*2.); ic=d; fr=smoothstep(1.25-frost*.95,1.46-frost*.72,edge+d*.62-.06); fo=g*.055*fr; ed=fr*(.22+d*1.15); }
         vec3 c=texture2D(t,u+fo).rgb; vec3 nb=(texture2D(t,u+fo+px*vec2(1.2,0.)).rgb+texture2D(t,u+fo-px*vec2(1.2,0.)).rgb+texture2D(t,u+fo+px*vec2(0.,1.2)).rgb+texture2D(t,u+fo-px*vec2(0.,1.2)).rgb)*.25;
         vec3 bl=texture2D(b,u).rgb; vec3 a=texture2D(ae,vec2(.5)).rgb; float L=max(luma(a),1e-6); float E=min(.35*key/pow(L,.94),maxE)*ev; float gn=clamp(log2(E*.5+1.)/6.,0.,1.);
-        c=max(c+(c-nb)*mix(.55,.18,gn),0.); c=mix(c,bl,haze); if(fr>0.) c=mix(c,bl*1.25+L*.10,clamp(ed,0.,1.)*.82);
+        c=max(c+(c-nb)*mix(.55,.18,gn),0.); c=mix(c,bl,haze); if(fr>0.) c=mix(c,bl*.95+L*(.05+.42*ic*ic),clamp(ed,0.,1.)*.86);
         vec3 wb=mix(vec3(1.),L/max(a,1e-6),.62); wb/=luma(wb); c*=mix(vec3(1.),clamp(wb,.5,2.),.9)*vec3(.94,1.,1.085);
         float lb=luma(texture2D(l,u).rgb); float lg=clamp(pow((L+1e-6)/(lb+1e-6),.20),.55,1.45); c*=E*lg;
         c+=flare.z*vec3(.10,.42,.34)*smoothstep(.030,.0,length((u-flare.xy)*vec2(asp,1.)))*.8+flare.z*vec3(.12,.30,.42)*smoothstep(.055,.035,length((u-(.5+(flare.xy-.5)*1.45))*vec2(asp,1.)))*.10;
@@ -41,7 +42,7 @@ export class PhoneCam {
         if(glitch>0.) c.rb=mix(c.rb,texture2D(t,u+vec2(.012*glitch,0.)).rb*E,.35*glitch*step(.6,h21(vec2(floor(time*31.),floor(u.y*90.)))));
         float cv=smoothstep(0.,1.,cover*1.7-(1.-length(e*vec2(1.,.8)))*.7); c=mix(c,vec3(.030,.010,.007)*(1.2-length(e)*1.4)*(1.+s1*.4)+s2*.006,cv); c*=gate>.99?0.:1.;
         c+=(h21(fp+time)-.5)/255.; gl_FragColor=vec4(clamp(c,0.,1.),1.); }`,
-      { t: null, b: null, l: null, ae: null, px: new THREE.Vector2(), res: new THREE.Vector2(), flare: new THREE.Vector3(), time: 0, maxE: 60, key: 1, ev: 1, frost: 0, glitch: 0, cover: 0, haze: .12, gate: 0, sat: 1, stillw: 0 });
+      { t: null, b: null, l: null, ae: null, fern: null, px: new THREE.Vector2(), res: new THREE.Vector2(), flare: new THREE.Vector3(), time: 0, maxE: 60, key: 1, ev: 1, frost: 0, glitch: 0, cover: 0, haze: .12, gate: 0, sat: 1, stillw: 0 });
     this.fx = { frost: 0, glitch: 0, cover: 0, gate: 0, ev: 1, maxE: 60, key: 1, flip: false, focus: 0, haze: .12, sat: 1 }; this.vel = new THREE.Vector3(); this.meter = this.mE.uniforms.meter.value;
   }
   size(w, h, dpr) {
@@ -57,6 +58,7 @@ export class PhoneCam {
     let src = this.rtA; for (let i = 0; i < 6; i++) { this.mD.uniforms.t.value = src.texture; this.mD.uniforms.px.value.set(1 / src.width, 1 / src.height); this.pass(this.mD, this.dn[i]); src = this.dn[i]; }
     let prev = this.dn[5]; for (let i = 4; i >= 0; i--) { this.mU.uniforms.t.value = prev.texture; this.mU.uniforms.b.value = this.dn[i].texture; this.mU.uniforms.px.value.set(1 / prev.width, 1 / prev.height); this.pass(this.mU, this.up[i]); prev = this.up[i]; }
     const E = this.mE.uniforms; E.t.value = this.dn[4].texture; E.p.value = this.ae[this.aeI].texture; E.dt.value = Math.min(dt, .1); E.reset.value = this.aeReset ? 1 : 0; this.pass(this.mE, this.ae[1 - this.aeI]); this.aeI = 1 - this.aeI; this.aeReset = false;
+    if (f.frost > 0 && Math.abs((this.fernA || 0) / (W / H) - 1) > .06) { this.fernA = W / H; F.fern.value?.dispose(); F.fern.value = new THREE.CanvasTexture(frostMap(W / H)); }
     F.t.value = this.rtA.texture; F.b.value = this.up[0].texture; F.l.value = this.up[3].texture; F.ae.value = this.ae[this.aeI].texture; F.px.value.set(1 / W, 1 / H); F.res.value.set(W, H); F.time.value = this.t % 100; for (const k of ['maxE', 'key', 'ev', 'frost', 'glitch', 'cover', 'haze', 'gate', 'sat']) F[k].value = f[k]; F.flare.value.copy(this.flare || new THREE.Vector3(0, 0, 0)); this.pass(this.mF, out); r.setRenderTarget(null);
   }
   // render one still from a fixed viewpoint through the same camera pipeline, in its own buffers
