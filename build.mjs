@@ -13,3 +13,6 @@ for (const v of ['mobile', 'pc']) {
 const all = Object.fromEntries(files(A).map(f => [f.split(path.sep).join('/'), fs.readFileSync(path.join(A, f)).toString('base64')])), icon = fs.existsSync('icon.png') ? 'data:image/png;base64,' + fs.readFileSync('icon.png').toString('base64') : 'data:,';
 const one = page('pc').replace('<link rel="manifest" href="manifest.webmanifest">', '').replaceAll('href="icon.png"', `href="${icon}"`).replace('<script type="module" src="game.js"></script>', () => `<script>window.__CP_ASSETS=${JSON.stringify(all)}</script><script type="module">${js.replaceAll('</script', '<\\/script')}</script>`);
 fs.writeFileSync('dist/Cold-Phone-PC.html', one); console.log('single file', (one.length / 1e6).toFixed(1), 'MB');
+// for hosts that will not serve .glb files: an index page that takes the model from a script file instead
+fs.mkdirSync('dist/no-glb', { recursive: true }); fs.writeFileSync('dist/no-glb/house.js', `window.__CP_ASSETS={"house.glb":"${all['house.glb']}"};`);
+for (const v of ['mobile', 'pc']) fs.writeFileSync(`dist/no-glb/${v}.html`, page(v).replace('<link rel="manifest" href="manifest.webmanifest">', '').replace('<script type="module" src="game.js"></script>', '<script src="house.js"></script><script type="module" src="game.js"></script>'));
